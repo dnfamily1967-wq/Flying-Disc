@@ -1159,6 +1159,7 @@
     background: rgba(255,255,255,0.55);
   }
   .fineName { width: 118px; flex-shrink: 0; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fineName.wide { width: auto; flex: 1; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; }
   .fineCounts { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 700; letter-spacing: -0.1px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .fineCounts.paidUp { color: #145C34; font-weight: 800; }
   .fineCounts.dueRed {
@@ -5902,10 +5903,10 @@ function renderAccountsDues(contribution) {
       const paidSoFar = hasPayment(p.values[monthIdx]) ? Number(p.values[monthIdx]) || 0 : 0;
       return paidSoFar > 0 ? `${m} (₹${paidSoFar} paid)` : m;
     }).join(', ');
-    const leftBtn = isAdmin ? `<button class="secondary" data-left-hide="${p.name}" style="padding:3px 8px; font-size:11px; margin:0 0 0 8px; width:auto;">🚪 Left team</button>` : '';
+    const leftBtn = isAdmin ? `<button class="secondary" data-left-hide="${p.name}" title="Left team — hide from dues" style="padding:4px 8px; font-size:11px; margin:0; width:auto; flex-shrink:0;">🚪 Left</button>` : '';
     return `<div class="fineRow ${paid ? 'rowPaidUp' : 'fined'}">
-      <span class="fineName">${p.name}${leftBtn}</span>
-      <span class="fineCounts ${paid ? 'paidUp' : 'dueRed'}">${paid ? ('Paid up to ' + paidLabel) : (pendingLabel + ' · ₹' + amt + ' due')}</span>
+      <span class="fineName">${p.name}</span>
+      <span class="fineCounts ${paid ? 'paidUp' : 'dueRed'}">${paid ? ('Paid up to ' + paidLabel) : (pendingLabel + ' · ₹' + amt + ' due')}</span>${leftBtn}
     </div>${advanceNoteHtml(contribution, p, curIdx)}`;
   }).join('');
   const hiddenHtml = (isAdmin && leftNames.length)
@@ -6874,7 +6875,7 @@ function renderAccessCard() {
     ? dis.map((n) => {
         const e = accessData.disabled[n] || {};
         const when = e.ts ? new Date(e.ts).toLocaleDateString('en-IN') : '';
-        return `<div class="fineRow"><span class="fineName">${n}<br><span style="font-size:11px; color:var(--muted); font-weight:400;">${e.reason || ''}${when ? ' · ' + when : ''}${e.auto ? ' · auto' : ' · manual'}</span></span><button class="secondary" data-access-activate="${n}" style="padding:6px 12px; font-size:12px;">✅ ACTIVATE</button></div>`;
+        return `<div class="fineRow"><span class="fineName wide">${n}<br><span style="font-size:11px; color:var(--muted); font-weight:400;">${e.reason || ''}${when ? ' · ' + when : ''}${e.auto ? ' · auto' : ' · manual'}</span></span><button class="secondary" data-access-activate="${n}" style="padding:6px 12px; font-size:12px;">✅ ACTIVATE</button></div>`;
       }).join('')
     : '<div class="legend" style="margin-top:0;">Abhi koi disabled nahi hai 👍</div>';
   const sel = document.getElementById('accessManualName');
@@ -6964,7 +6965,7 @@ function renderAttemptsCard() {
     const when = d.toLocaleDateString('en-IN') + ' · ' + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
     const act = (e.reason === 'disabled' && isAccessDisabled(e.name))
       ? ` <button class="secondary" data-access-activate="${e.name}" style="padding:5px 10px; font-size:11.5px; margin-top:4px;">✅ ACTIVATE</button>` : '';
-    return `<div class="fineRow"><span class="fineName">${e.name}<br><span style="font-size:11px; color:var(--muted); font-weight:400;">${label[e.reason] || e.reason}</span>${act}</span><span class="fineCounts">${when}</span></div>`;
+    return `<div class="fineRow"><span class="fineName wide">${e.name}<br><span style="font-size:11px; color:var(--muted); font-weight:400;">${label[e.reason] || e.reason}</span>${act}</span><span class="fineCounts">${when}</span></div>`;
   }).join('');
   document.getElementById('attemptsBody').style.display = attemptsExpanded ? '' : 'none';
   document.getElementById('attemptsToggleIcon').textContent = attemptsExpanded ? '▲' : '▼';
