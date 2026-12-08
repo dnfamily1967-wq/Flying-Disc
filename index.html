@@ -5886,7 +5886,11 @@ function renderAccountsDues(contribution) {
     return;
   }
   const monthLabel = contribution.months[curIdx];
-  const rows = contribution.people.map((p) => {
+  // People who left the team stay in the sheet (their payment history and the ledger are untouched)
+  // but are hidden from the Dues card and its totals. Admin can hide / restore them from here.
+  const leftNames = (accountsData && Array.isArray(accountsData.leftNames)) ? accountsData.leftNames : [];
+  const activePeople = contribution.people.filter((p) => !leftNames.includes(p.name));
+  const rows = activePeople.map((p) => {
     const pending = pendingMonthsFor(contribution, p, curIdx);
     const paid = pending.length === 0;
     const amt = pendingAmountFor(contribution, p, curIdx);
@@ -5898,19 +5902,39 @@ function renderAccountsDues(contribution) {
       const paidSoFar = hasPayment(p.values[monthIdx]) ? Number(p.values[monthIdx]) || 0 : 0;
       return paidSoFar > 0 ? `${m} (₹${paidSoFar} paid)` : m;
     }).join(', ');
+    const leftBtn = isAdmin ? `<button class="secondary" data-left-hide="${p.name}" style="padding:3px 8px; font-size:11px; margin:0 0 0 8px; width:auto;">🚪 Left team</button>` : '';
     return `<div class="fineRow ${paid ? 'rowPaidUp' : 'fined'}">
-      <span class="fineName">${p.name}</span>
+      <span class="fineName">${p.name}${leftBtn}</span>
       <span class="fineCounts ${paid ? 'paidUp' : 'dueRed'}">${paid ? ('Paid up to ' + paidLabel) : (pendingLabel + ' · ₹' + amt + ' due')}</span>
     </div>${advanceNoteHtml(contribution, p, curIdx)}`;
   }).join('');
-  const duePeople = contribution.people.filter((p) => pendingMonthsFor(contribution, p, curIdx).length > 0);
+  const hiddenHtml = (isAdmin && leftNames.length)
+    ? `<div class="legend" style="margin-top:10px;">🚪 Left team (hidden from dues): ${leftNames.map((n) => `<b>${n}</b> <a href="#" data-left-restore="${n}" style="color:var(--green-deep);">↩ restore</a>`).join(' · ')}</div>`
+    : '';
+  const duePeople = activePeople.filter((p) => pendingMonthsFor(contribution, p, curIdx).length > 0);
   const totalDue = duePeople.reduce((sum, p) => sum + pendingAmountFor(contribution, p, curIdx), 0);
   accountsDuesCard.style.display = '';
   accountsDuesCard.classList.toggle('hasDue', duePeople.length > 0);
   accountsDuesCard.classList.toggle('allPaid', duePeople.length === 0);
   accountsDuesTitleEl.textContent = `📋 DUES UP TO ${monthLabel}${duePeople.length ? ' (' + duePeople.length + ' pending · ₹' + totalDue + ')' : ' — all paid ✅'}`;
-  accountsDuesResultEl.innerHTML = rows;
+  accountsDuesResultEl.innerHTML = rows + hiddenHtml;
 }
+
+accountsDuesResultEl.addEventListener('click', (e) => {
+  const hide = e.target.closest('[data-left-hide]');
+  const restore = e.target.closest('[data-left-restore]');
+  if (!hide && !restore) return;
+  e.preventDefault();
+  if (!isAdmin) return;
+  const FV = firebase.firestore.FieldValue;
+  if (hide) {
+    const name = hide.getAttribute('data-left-hide');
+    if (!confirm(`${name} ko dues list se hata dein (left team)? Unka payment record aur ledger waise hi rahenge.`)) return;
+    accountsDocRef.update({ leftNames: FV.arrayUnion(name) }).catch((err) => alert('Failed: ' + err.message));
+  } else {
+    accountsDocRef.update({ leftNames: FV.arrayRemove(restore.getAttribute('data-left-restore')) }).catch((err) => alert('Failed: ' + err.message));
+  }
+});
 
 // ---- Logical balance chain: OLD BALANCE -> + this month's contributions - this month's
 // expenses -> BALANCE, and next month's OLD BALANCE is simply that BALANCE carried forward.
