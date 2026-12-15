@@ -3592,10 +3592,13 @@ document.getElementById('loadMatchHistoryBtn').addEventListener('click', () => {
         <span class="matchRowLabel">Match ${m.match}</span>
         <span>${m.winner === 'A' ? '🟢 Team A won' : m.winner === 'B' ? '🟠 Team B won' : m.winner === 'draw' ? '🤝 Draw' : '—'}</span>
       </div>`).join('');
-    const canEditSaved = isFullAdmin && dateStr === todayStr(); // Dippu only
+    const canEditSaved = isFullAdmin; // Dippu only — any date
+    const isTodayRecord = dateStr === todayStr();
     const editBtnHtml = canEditSaved
       ? `<button class="secondary" id="editSavedMatchBtn" style="margin-top:12px;">✏️ EDIT THIS MATCH (add / remove players)</button>
-         <div class="legend">Reopens today's saved teams in the Teams section above, so you can add a late player or change a result, then save again.</div>`
+         <div class="legend">${isTodayRecord
+           ? "Reopens today's saved teams in the Teams section above, so you can add a late player or change a result, then save again."
+           : 'Edit the teams and results of ' + dateStr + ' right here.'}</div>`
       : '';
     const removedNote = absentSet.size
       ? `<div class="legend" style="color:var(--red);">Removed for being marked absent: ${[...absentSet].join(', ')}</div>`
@@ -3609,12 +3612,128 @@ document.getElementById('loadMatchHistoryBtn').addEventListener('click', () => {
       ${editBtnHtml}
     `;
     const editBtnEl = document.getElementById('editSavedMatchBtn');
-    if (editBtnEl) editBtnEl.addEventListener('click', () => reopenSavedMatchForEdit(teamA, teamB, results));
+    if (editBtnEl) editBtnEl.addEventListener('click', () => {
+      if (dateStr === todayStr()) reopenSavedMatchForEdit(teamA, teamB, results);
+      else openPastMatchEditor(dateStr, data, absentSet);
+    });
   }).catch((err) => {
     console.error('Load match history failed', err);
     resultEl.innerHTML = `<div class="err" style="display:block;">Failed to load: ${err.message}</div>`;
   });
 });
+
+// Edits an older day's saved match inside the Match History card. It works on its own copy and
+// writes straight to that date's record, so today's teams and draft are never touched.
+function openPastMatchEditor(dateStr, data, absentSet) {
+  if (!isFullAdmin) return;
+  const resultEl = document.getElementById('matchHistoryResult');
+  const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const teams = {
+    A: Array.isArray(data.teamA) ? data.teamA.slice() : [],
+    B: Array.isArray(data.teamB) ? data.teamB.slice() : []
+  };
+  const matches = (Array.isArray(data.results) ? data.results : []).map((m) => ({ winner: m.winner || null }));
+  const box = document.createElement('div');
+  resultEl.innerHTML = '';
+  resultEl.appendChild(box);
+
+  function draw() {
+    const teamHtml = (letter) => `
+      <div style="font-weight:800; margin-top:10px;">${letter === 'A' ? '🟢 Team A' : '🟠 Team B'} (${teams[letter].length})</div>
+      ${teams[letter].map((n, i) => `
+        <div class="matchRow">
+          <span style="flex:1;">${esc(n)}${absentSet.has(n) ? ' <small style="color:var(--red);">(absent — not counted)</small>' : ''}</span>
+          <button type="button" class="chip" data-act="move" data-team="${letter}" data-i="${i}">⇄ Team ${letter === 'A' ? 'B' : 'A'}</button>
+          <button type="button" class="chip" data-act="remove" data-team="${letter}" data-i="${i}" aria-label="Remove ${esc(n)}">✖</button>
+        </div>`).join('')}`;
+    const used = new Set([...teams.A, ...teams.B]);
+    const free = players.filter((p) => !used.has(p.name)).map((p) => p.name).sort((a, b) => a.localeCompare(b));
+    box.innerHTML = `
+      <div style="font-weight:800;">✏️ Editing ${dateStr}</div>
+      ${teamHtml('A')}
+      ${teamHtml('B')}
+      <div style="margin-top:12px;">
+        <select data-role="player">
+          ${free.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}
+          <option value="__guest__">➕ Add a guest…</option>
+        </select>
+        <input type="text" data-role="guest" placeholder="Guest name" style="${free.length ? 'display:none;' : ''}">
+        <button type="button" class="secondary" data-act="add" data-team="A">➕ Add to Team A</button>
+        <button type="button" class="secondary" data-act="add" data-team="B">➕ Add to Team B</button>
+      </div>
+      <div style="font-weight:800; margin-top:12px;">Results</div>
+      ${matches.map((m, i) => `
+        <div class="matchRow" style="flex-wrap:wrap;">
+          <span class="matchRowLabel">Match ${i + 1}</span>
+          <button type="button" class="chip teamA ${m.winner === 'A' ? 'on' : ''}" data-act="win" data-i="${i}" data-winner="A">🟢 Team A</button>
+          <button type="button" class="chip teamB ${m.winner === 'B' ? 'on' : ''}" data-act="win" data-i="${i}" data-winner="B">🟠 Team B</button>
+          <button type="button" class="chip draw ${m.winner === 'draw' ? 'on' : ''}" data-act="win" data-i="${i}" data-winner="draw">🤝 Draw</button>
+          <button type="button" class="chip" data-act="delmatch" data-i="${i}" aria-label="Delete match ${i + 1}">🗑️</button>
+        </div>`).join('')}
+      <button type="button" class="secondary" data-act="addmatch" style="margin-top:10px;">➕ ADD MATCH</button>
+      <button type="button" data-act="save" style="margin-top:10px;">💾 SAVE CHANGES</button>
+      <button type="button" class="secondary" data-act="cancel" style="margin-top:10px;">✖ CANCEL</button>`;
+  }
+
+  box.addEventListener('change', (e) => {
+    if (e.target.dataset.role !== 'player') return;
+    box.querySelector('[data-role="guest"]').style.display = e.target.value === '__guest__' ? '' : 'none';
+  });
+
+  box.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const { act, team } = btn.dataset;
+    const i = Number(btn.dataset.i);
+    if (act === 'move') {
+      const other = team === 'A' ? 'B' : 'A';
+      teams[other].push(teams[team].splice(i, 1)[0]);
+    } else if (act === 'remove') {
+      teams[team].splice(i, 1);
+    } else if (act === 'add') {
+      const sel = box.querySelector('[data-role="player"]').value;
+      const name = sel === '__guest__' ? box.querySelector('[data-role="guest"]').value.trim().toUpperCase() : sel;
+      if (!name) return;
+      if (teams.A.includes(name) || teams.B.includes(name)) { alert(name + ' is already in a team.'); return; }
+      teams[team].push(name);
+    } else if (act === 'win') {
+      matches[i].winner = matches[i].winner === btn.dataset.winner ? null : btn.dataset.winner;
+    } else if (act === 'delmatch') {
+      if (!confirm('Delete Match ' + (i + 1) + '?')) return;
+      matches.splice(i, 1);
+    } else if (act === 'addmatch') {
+      matches.push({ winner: null });
+    } else if (act === 'cancel') {
+      document.getElementById('loadMatchHistoryBtn').click();
+      return;
+    } else if (act === 'save') {
+      if (!isFullAdmin) return;
+      if (!confirm('Save changes to the match record of ' + dateStr + '?')) return;
+      btn.disabled = true;
+      const results = matches.map((m, n) => ({ match: n + 1, winner: m.winner }));
+      db.collection('disc_team').doc('matches_' + dateStr).update({
+        teamA: teams.A,
+        teamB: teams.B,
+        results,
+        winsA: results.filter((m) => m.winner === 'A').length,
+        winsB: results.filter((m) => m.winner === 'B').length,
+        savedAt: Date.now(),
+        editedBy: currentUser || 'Admin'
+      }).then(() => {
+        alert('Saved ✅ ' + dateStr);
+        matchHistoryDateInput.value = dateStr;
+        document.getElementById('loadMatchHistoryBtn').click();
+      }).catch((err) => {
+        btn.disabled = false;
+        alert('Save failed: ' + err.message);
+      });
+      return;
+    }
+    draw();
+  });
+
+  draw();
+}
 
 // Reopens today's already-saved match as an editable draft. Saving a result clears the draft, which
 // hides the teams and the "Late Arrival?" card — this brings them back (on every phone) with the saved
